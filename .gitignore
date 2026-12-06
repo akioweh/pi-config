@@ -1,3 +1,5 @@
+node_modules/
+
 # secrets
 auth.json
 *service-account*.json
