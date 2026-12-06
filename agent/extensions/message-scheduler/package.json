@@ -1,0 +1,7 @@
+{
+  "name": "pi-message-scheduler",
+  "private": true,
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] },
+  "dependencies": { "chrono-node": "2.10.3" }
+}
