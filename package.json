@@ -1,0 +1,8 @@
+{
+  "name": "pi-config",
+  "private": true,
+  "workspaces": [
+    "agent/extensions/gemini-video",
+    "agent/extensions/message-scheduler"
+  ]
+}

@@ -3,10 +3,7 @@
 Adds `gemini_video_analysis` and `/gemini-video` without changing Pi's main model or transcript format.
 Requires a Google Gemini API key configured through Pi's `/login` or `GEMINI_API_KEY`.
 
-## Setup
-
-Install this extension's dependencies with `npm ci --ignore-scripts --legacy-peer-deps` from this directory, then run `/reload` in Pi.
-Pi discovers `index.ts` in the extension directory.
+## Settings
 
 `/gemini-video` opens three tabs: model, thinking level, and media resolution.
 Tab/Shift+Tab switches panels; Enter saves the selected value; Escape closes.
@@ -66,9 +63,11 @@ The extension neither deletes uploaded files nor stored interactions after succe
 
 ## Checks
 
+From the checkout root:
+
 ```sh
-npm run check
-npm test
+npm run check -w pi-gemini-video
+npm test -w pi-gemini-video
 ```
 
 Type checking follows the parent extension directory's local Pi installation layout.
