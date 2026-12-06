@@ -1,11 +1,13 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
+    "types": ["node"],
     "typeRoots": [
       "/usr/lib/node_modules/pi/node_modules/@types"
     ],
@@ -21,6 +23,9 @@
       ],
       "@earendil-works/pi-tui": [
         "/usr/lib/node_modules/pi/packages/tui/dist/index.d.ts"
+      ],
+      "typebox": [
+        "/usr/lib/node_modules/pi/node_modules/typebox"
       ]
     }
   }

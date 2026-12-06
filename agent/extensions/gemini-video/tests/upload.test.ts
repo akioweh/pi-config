@@ -42,7 +42,8 @@ test("real SDK uploads every allowed video extension using its explicit MIME typ
         const command = request.headers.get("x-goog-upload-command");
         if (command === "start") {
           assert.equal(request.headers.get("x-goog-upload-header-content-type"), mimeType);
-          assert.equal((await request.json()).file.mimeType, mimeType);
+          const body = await request.json() as { file: { mimeType: string } };
+          assert.equal(body.file.mimeType, mimeType);
           return uploadStarted();
         }
         if (command?.startsWith("upload")) {
@@ -51,7 +52,7 @@ test("real SDK uploads every allowed video extension using its explicit MIME typ
           return Response.json({ file: active(mimeType) }, { headers: { "x-goog-upload-status": "final" } });
         }
         if (request.method === "POST") {
-          const body = await request.json();
+          const body = await request.json() as { input: { mime_type: string }[] };
           assert.equal(body.input[0].mime_type, mimeType);
           return Response.json({ id: "i-1", status: "in_progress", object: "interaction" });
         }
