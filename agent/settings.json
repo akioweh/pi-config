@@ -3,9 +3,7 @@
   "theme": "catppuccin-mocha",
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.2-sol",
-  "defaultTools": [
-    "+codemode"
-  ],
+  "defaultTools": ["+codemode"],
   "packages": [
     "npm:@narumitw/pi-btw",
     "npm:@sherif-fanous/pi-catppuccin",

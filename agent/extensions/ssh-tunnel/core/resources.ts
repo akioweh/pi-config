@@ -50,7 +50,10 @@ export class Resources {
 		const names = localPaths.map((path) => basename(path));
 		if (names.some((name) => !name || name === "." || name === "..") || new Set(names).size !== names.length)
 			throw new Error("Resource bundle requires distinct filenames");
-		return this.publishEntries(localPaths.map((path, index) => [path, names[index]]), options);
+		return this.publishEntries(
+			localPaths.map((path, index) => [path, names[index]]),
+			options,
+		);
 	}
 
 	private async publishEntries(entries: [string, string][], { signal }: PublicationOptions): Promise<string> {

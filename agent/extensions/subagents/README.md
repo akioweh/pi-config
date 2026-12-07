@@ -16,6 +16,7 @@ Simple recipes:
 - `subagent_send({ id: id, message: "", interrupt: true })` to abort a child session.
 
 - If you want all messages once the child settles, keep waiting while the result is `message`, then read the transcript once:
+
   ```js
   let status;
   do {
@@ -52,9 +53,7 @@ Specifically:
 ```ts
 type SubagentState = "offline" | "starting" | "idle" | "busy";
 
-declare function subagent_new(args: {
-  name: string;
-}): Promise<string>;
+declare function subagent_new(args: { name: string }): Promise<string>;
 
 declare function subagent_list(): Promise<
   {
@@ -70,15 +69,12 @@ declare function subagent_send(args: {
   interrupt?: boolean;
 }): Promise<void>;
 
-declare function subagent_read(args: {
-  id: string;
-  since?: string;
-}): Promise<
-  {messages: {
+declare function subagent_read(args: { id: string; since?: string }): Promise<{
+  messages: {
     id: string;
     text: string;
-  }[];}
->;
+  }[];
+}>;
 
 declare function subagent_wait_for(args: {
   id: string;
@@ -86,9 +82,7 @@ declare function subagent_wait_for(args: {
   timeout_ms?: number;
 }): Promise<"message" | "settled" | "offline" | "timeout">;
 
-declare function subagent_terminate(args: {
-  id: string;
-}): Promise<void>;
+declare function subagent_terminate(args: { id: string }): Promise<void>;
 ```
 
 - `subagent_new` creates a named, empty session.
@@ -114,11 +108,11 @@ declare function subagent_output(args: { text: string }): Promise<void>;
 
 Appends a message readable by the main session.
 
-Children do *not* autoload project-level `AGENTS.md` (but Pi’s usual tools, skills, and `~/.pi/agent/AGENTS.md` are available.)
+Children do _not_ autoload project-level `AGENTS.md` (but Pi’s usual tools, skills, and `~/.pi/agent/AGENTS.md` are available.)
 Additional system instructions
 
 - describe the child's role as, well, a subagent; and,
-- documents that the *only* way to communicate with the parent is through `subagent_output`.
+- documents that the _only_ way to communicate with the parent is through `subagent_output`.
 
 ### Other Behavior
 

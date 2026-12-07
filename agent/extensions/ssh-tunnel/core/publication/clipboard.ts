@@ -91,7 +91,11 @@ export async function readClipboardText(): Promise<string | null> {
 		const bytes = await runCommand(command, args, 5000);
 		if (bytes !== undefined) return bytes.toString("utf8") || null;
 	}
-	return (await getNativeClipboard()?.getText().catch(() => null)) || null;
+	return (
+		(await getNativeClipboard()
+			?.getText()
+			.catch(() => null)) || null
+	);
 }
 
 export async function readClipboardImage(): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
@@ -122,13 +126,17 @@ export async function readClipboardImage(): Promise<{ bytes: Uint8Array; mimeTyp
 		}
 	}
 	if (image === undefined) {
-		const bytes = await getNativeClipboard()?.getImage().catch(() => null);
+		const bytes = await getNativeClipboard()
+			?.getImage()
+			.catch(() => null);
 		image = bytes?.length ? { bytes, mimeType: sniffImageMime(bytes) } : null;
 	}
 	if (!image) return null;
 	if (!extensionForImageMimeType(image.mimeType)) {
 		const converted = await convertToPng(Buffer.from(image.bytes).toString("base64"), image.mimeType).catch(() => null);
-		return converted ? { bytes: new Uint8Array(Buffer.from(converted.data, "base64")), mimeType: converted.mimeType } : null;
+		return converted
+			? { bytes: new Uint8Array(Buffer.from(converted.data, "base64")), mimeType: converted.mimeType }
+			: null;
 	}
 	return image;
 }

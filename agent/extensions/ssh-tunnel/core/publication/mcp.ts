@@ -28,7 +28,9 @@ export async function patchMcp(
 		return { content: event.content, fullText };
 	const raw = details.tool === "read_mcp_resource" ? payload.contents : payload.content;
 	const binaries = (Array.isArray(raw) ? raw : [])
-		.map((item: any) => (details.tool === "read_mcp_resource" ? item : item?.type === "resource" ? item.resource : null))
+		.map((item: any) =>
+			details.tool === "read_mcp_resource" ? item : item?.type === "resource" ? item.resource : null,
+		)
 		.filter(
 			(resource): resource is { uri: string; mimeType?: string; blob: string } =>
 				typeof resource?.uri === "string" &&

@@ -18,7 +18,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, type TUI } from "@earendil-works/pi-tui";
 
-// Pi's software cursor is CURSOR_MARKER immediately followed by reverse video (ESC[7m ... ESC[0m). 
+// Pi's software cursor is CURSOR_MARKER immediately followed by reverse video (ESC[7m ... ESC[0m).
 // Keep the marker for position (of the hardware cursor) but drop the reverse video to not overlay the hardware cursor.
 const SOFT_CURSOR = /\u001b_pi:c\u0007\x1b\[7m(.*?)\x1b\[0m/gu;
 
@@ -28,7 +28,9 @@ class FocusCursorEditor extends CustomEditor {
   override render(width: number): string[] {
     const lines = super.render(width);
     if (this.terminalFocused) return lines;
-    return lines.map((line) => line.replace(SOFT_CURSOR, (_match, char: string) => CURSOR_MARKER + char));
+    return lines.map((line) =>
+      line.replace(SOFT_CURSOR, (_match, char: string) => CURSOR_MARKER + char),
+    );
   }
 }
 
@@ -38,7 +40,8 @@ export default function (pi: ExtensionAPI) {
   let focused = true;
   let carry = "";
 
-  const write = (data: string) => (tui ? tui.terminal.write(data) : process.stdout.write(data));
+  const write = (data: string) =>
+    tui ? tui.terminal.write(data) : process.stdout.write(data);
 
   const setFocused = (next: boolean) => {
     if (next === focused) return;
@@ -51,7 +54,8 @@ export default function (pi: ExtensionAPI) {
 
   // raw stdin tap (required to capture CSI I/O even in full screen rendering mode)
   const onStdin = (data: string | Buffer) => {
-    const text = carry + (typeof data === "string" ? data : data.toString("utf8"));
+    const text =
+      carry + (typeof data === "string" ? data : data.toString("utf8"));
     const inAt = text.lastIndexOf("\x1b[I");
     const outAt = text.lastIndexOf("\x1b[O");
     if (inAt !== -1 || outAt !== -1) setFocused(inAt > outAt);
@@ -75,7 +79,9 @@ export default function (pi: ExtensionAPI) {
 
     ctx.ui.setEditorComponent((nextTui, theme, keybindings) => {
       tui = nextTui;
-      editor = new FocusCursorEditor(nextTui, theme, keybindings, { embedWorkingStatus: true });
+      editor = new FocusCursorEditor(nextTui, theme, keybindings, {
+        embedWorkingStatus: true,
+      });
       editor.terminalFocused = focused;
       return editor;
     });

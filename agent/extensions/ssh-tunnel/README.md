@@ -1,19 +1,19 @@
 # SSH Tool-forwarding
 
 When activated, transparently "forwards" tools onto a remote via SSH.
-This is to replicate the *effect* of running Pi directly on the remote, but without requiring the installation of Pi itself (and configuration of credentials) on the remote.
+This is to replicate the _effect_ of running Pi directly on the remote, but without requiring the installation of Pi itself (and configuration of credentials) on the remote.
 Crucially, the model needs not (and will not be able to) know about any active forwarding.
-I.e., this is *transparent*.
+I.e., this is _transparent_.
 
 > [!NOTE]
-> While this is architecturally similar to a tool-call sandbox (if the remote *is* the sandbox), this implementation is *not* security-oriented and should not be used as such.
+> While this is architecturally similar to a tool-call sandbox (if the remote _is_ the sandbox), this implementation is _not_ security-oriented and should not be used as such.
 
 ## Design
 
 ### Scope
 
 We only forward the `read`, `write`, `edit`, and `bash` core tools.
-Pi's default-off additional tools -- `ls`, `grep`, and `find` -- are *not* forwarded (will error if enabled & called).
+Pi's default-off additional tools -- `ls`, `grep`, and `find` -- are _not_ forwarded (will error if enabled & called).
 Calls made through `codemode` also work.
 
 The experimental `powershell` tool is also not supported (and errors).
@@ -40,9 +40,9 @@ Host information is persistent in the session data to make SSH-forwarded session
 
 ### Local Resource Forwarding
 
-Some filesystem resources (e.g., skills, Pi docs, tool spill files) exist only on the *local* machine, but need be accessible by SSH-forwarded `bash`/`read`.
+Some filesystem resources (e.g., skills, Pi docs, tool spill files) exist only on the _local_ machine, but need be accessible by SSH-forwarded `bash`/`read`.
 
-So, we *publish* these resources to the remote's filesystem, and rewrite paths that reference them in text fed to the LLM.
+So, we _publish_ these resources to the remote's filesystem, and rewrite paths that reference them in text fed to the LLM.
 
 ## Implementation Details
 
