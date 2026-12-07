@@ -22,7 +22,7 @@ New analysis:
 ```json
 {
   "prompt": "What changes in the chart? Include timestamps.",
-  "videos": [{"type": "local", "path": "recording.mp4"}]
+  "videos": [{ "type": "local", "path": "recording.mp4" }]
 }
 ```
 

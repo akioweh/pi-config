@@ -8,9 +8,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "types": ["node"],
-    "typeRoots": [
-      "/usr/lib/node_modules/pi/node_modules/@types"
-    ],
+    "typeRoots": ["/usr/lib/node_modules/pi/node_modules/@types"],
     "paths": {
       "@earendil-works/pi-ai": [
         "/usr/lib/node_modules/pi/node_modules/@earendil-works/pi-ai/dist/index.d.ts"
@@ -24,9 +22,7 @@
       "@earendil-works/pi-tui": [
         "/usr/lib/node_modules/pi/packages/tui/dist/index.d.ts"
       ],
-      "typebox": [
-        "/usr/lib/node_modules/pi/node_modules/typebox"
-      ]
+      "typebox": ["/usr/lib/node_modules/pi/node_modules/typebox"]
     }
   }
 }

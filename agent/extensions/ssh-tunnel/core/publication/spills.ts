@@ -18,9 +18,7 @@ async function patchToolResult(
 	const isMcp = Boolean(details?.server && details?.tool && event.structuredContent);
 	const fullText = (event.toolName === "codemode" || isMcp) && path ? await readFile(path, "utf8") : undefined;
 	const docsText =
-		fullText !== undefined && event.toolName === "codemode"
-			? await rewriteDocs(fullText, resources, signal)
-			: fullText;
+		fullText !== undefined && event.toolName === "codemode" ? await rewriteDocs(fullText, resources, signal) : fullText;
 	const patched = isMcp
 		? await patchMcp(event, resources, docsText, signal)
 		: await patchCodemode(event, resources, docsText, signal);
@@ -52,11 +50,7 @@ async function patchToolResult(
 	};
 }
 
-export function registerSpills(
-	pi: ExtensionAPI,
-	guard: Guard,
-	rewriteDocs: RewriteDocs = async (text) => text,
-): void {
+export function registerSpills(pi: ExtensionAPI, guard: Guard, rewriteDocs: RewriteDocs = async (text) => text): void {
 	// Throws discard result details; progress still supplies an authoritative spill path.
 	const progressFiles = new Map<string, string>();
 	pi.on("tool_execution_update", (event) => {
