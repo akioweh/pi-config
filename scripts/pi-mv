@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.14"
+# ///
+
+"""Move a folder together with its saved Pi sessions."""
+
+import argparse
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterable, Iterator, Mapping
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+type SessionHeader = dict[str, object]
+type SessionEdit = tuple[Path, Path, SessionHeader]
+
+
+def resolve_paths(source: str, dest: str) -> tuple[Path, Path]:
+    """Resolve and validate paths similar to `mv`;
+    if dest exists, move into it.
+    """
+    src = Path(source).expanduser()
+    if src.is_symlink() or not src.is_dir():
+        raise ValueError(f"source must be a real directory: {src}")
+    src = src.resolve(strict=True)
+    dst = Path(dest).expanduser()
+    if dst.is_dir():
+        dst /= src.name
+    dst = dst.parent.resolve(strict=True) / dst.name
+    if dst.is_relative_to(src):
+        raise ValueError(f"cannot move a folder into itself: {dst}")
+    if os.path.lexists(dst):
+        raise ValueError(f"move target already exists: {dst}")
+    return src, dst
+
+
+def session_storage_path(root: Path, cwd: Path) -> Path:
+    """Return Pi's default session directory for a working directory.
+
+    Note that multiple different working directories may map to the same storage location,
+    so reading of each session file is always required.
+    """
+    encoded = str(cwd)[1:].translate(str.maketrans("/\\:", "---"))
+    return root / f"--{encoded}--"
+
+
+def read_session_headers(
+    root: Path, custom: Path | None
+) -> Iterator[tuple[Path, SessionHeader]]:
+    """Read session headers from the default buckets and any custom store."""
+    directories = set(root.glob("--*--"))
+    if custom is not None:
+        directories.add(custom)
+    for directory in sorted(directories):
+        if directory.is_symlink() or not directory.is_dir():
+            logger.info(f"skipping session bucket {directory}: is not a real directory")
+            continue
+        for path in sorted(directory.glob("*.jsonl")):
+            if path.is_symlink() or not path.is_file():
+                logger.info(f"skipping session file {path}: is not a real file")
+                continue
+            with path.open("rb") as stream:
+                try:
+                    header = json.loads(stream.readline())
+                except ValueError:
+                    logging.warning(f"skipping session file {path}: header parse error")
+                    continue
+            if not isinstance(header, dict) or header.get("type") != "session":
+                logging.warning(f"skipping session file {path}: unexpected header")
+                continue
+            yield path, header
+
+
+def plan_sessions(
+    root: Path, source: Path, dest: Path, headers: Mapping[Path, SessionHeader]
+) -> Iterator[SessionEdit]:
+    """Plan session updates under the moved folder and reject target conflicts."""
+    targets: set[Path] = set()
+    for path, header in headers.items():
+        cwd = header.get("cwd")
+        if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+            continue
+        cwd = Path(os.path.normpath(cwd))
+        if not cwd.is_relative_to(source):
+            continue
+        new_cwd = dest / cwd.relative_to(source)
+        # Custom stores keep their filenames; only default buckets move.
+        target = path
+        if path.parent == session_storage_path(root, cwd):
+            target = session_storage_path(root, new_cwd) / path.name
+        if target != path:
+            if (
+                target in targets
+                or os.path.lexists(target)
+                or target.parent.is_symlink()
+            ):
+                raise ValueError(
+                    f"session destination already exists or is unsafe: {target}"
+                )
+            if target.parent.exists() and not target.parent.is_dir():
+                raise ValueError(f"session bucket is not a directory: {target.parent}")
+            targets.add(target)
+        yield path, target, header | {"cwd": str(new_cwd)}
+
+
+def write_session(path: Path, target: Path, header: SessionHeader) -> None:
+    """Replace a session's header without changing its history."""
+    target.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".pi-mv-", dir=target.parent) as work:
+        staged = Path(work) / "session"
+        with path.open("rb") as old, staged.open("wb") as new:
+            old.readline()
+            new.write(json.dumps(header).encode() + b"\n")
+            shutil.copyfileobj(old, new)
+        shutil.copystat(path, staged)
+        if target == path:
+            staged.replace(path)
+        else:
+            # Publish without overwriting; keep the original until publishing succeeds.
+            os.link(staged, target)
+            path.unlink()
+
+
+def update_sessions(
+    edits: Iterable[SessionEdit], headers: dict[Path, SessionHeader]
+) -> tuple[int, int]:
+    """Apply edits, repair fork links, and return the success and failure counts."""
+    updated: set[Path] = set()
+    failed: set[Path] = set()
+    moved: dict[Path, Path] = {}
+
+    def update(path: Path, target: Path, header: SessionHeader) -> None:
+        """Write one edit and record its outcome."""
+        try:
+            write_session(path, target, header)
+        except OSError as exc:
+            failed.add(path)
+            print(f"pi-mv: could not update {path} → {target}: {exc}", file=sys.stderr)
+            return
+        if path != target:
+            del headers[path]
+            moved[path] = target
+        headers[target] = header
+        updated.add(target)
+
+    for path, target, header in edits:
+        update(path, target, header)
+
+    # Follow only successful moves, including for forks outside the project.
+    for path, header in headers.items():
+        parent = header.get("parentSession")
+        if path not in failed and isinstance(parent, str):
+            new_parent = moved.get(Path(os.path.normpath(parent)))
+            if new_parent is not None:
+                update(path, path, header | {"parentSession": str(new_parent)})
+
+    return len(updated - failed), len(failed)
+
+
+def main() -> int:
+    """Move the folder and return a nonzero status if any session update fails."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Close affected Pi sessions first."
+    )
+    parser.add_argument("source")
+    parser.add_argument("destination")
+    parser.add_argument(
+        "--session-dir",
+        default=os.environ.get("PI_CODING_AGENT_SESSION_DIR"),
+        help="also update this custom session store (default: PI_CODING_AGENT_SESSION_DIR)",
+    )
+    args = parser.parse_args()
+    try:
+        source, dest = resolve_paths(args.source, args.destination)
+        agent = Path(
+            os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent"
+        ).expanduser()
+        root = (agent / "sessions").resolve()
+        custom = (
+            Path(args.session_dir).expanduser().resolve() if args.session_dir else None
+        )
+        for store in (root, custom):
+            if store is not None and store.is_relative_to(source):
+                raise ValueError(
+                    f"session storage is inside the folder being moved: {store}"
+                )
+        headers = dict(read_session_headers(root, custom))
+        edits = list(plan_sessions(root, source, dest, headers))
+        subprocess.run(
+            ["mv", "-T", "--update=none-fail", "--", source, dest], check=True
+        )
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, f"pi-mv: {exc}\n")
+
+    updated, failed = update_sessions(edits, headers)
+    print(
+        f"Moved {source} → {dest}; updated {updated}/{updated + failed} Pi session(s)."
+    )
+    return int(failed > 0)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    sys.exit(main())

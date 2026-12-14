@@ -1,9 +1,11 @@
 {
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.10.0",
   "theme": "catppuccin-mocha",
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.2-sol",
-  "defaultTools": ["+codemode"],
+  "defaultTools": [
+    "+codemode"
+  ],
   "packages": [
     "npm:@narumitw/pi-btw",
     "npm:@sherif-fanous/pi-catppuccin",
@@ -19,22 +21,23 @@
   "treeFilterMode": "no-tools",
   "tuiMode": "fullscreen",
   "enabledModels": [
-    "deepseek/deepseek-flash",
+    "openai-codex/gpt-6.2-sol",
+    "openai-codex/gpt-6.3-astra",
     "google/gemini-4-neon",
-    "openai-codex/gpt-6.2-astra",
-    "openai-codex/gpt-6.2-sol"
+    "deepseek/deepseek-flash"
   ],
   "hideThinkingBlock": false,
   "cacheWarming": "idle",
   "enableInstallTelemetry": false,
   "defaultThinkingLevel": "medium",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@narumitw/pi-btw\",\"scope\":\"user\"}": "0.65.0"
+    "{\"source\":\"npm:@narumitw/pi-btw\",\"scope\":\"user\"}": "0.67.2"
   },
   "notices": {
     "cacheMisses": true,
     "cacheWarming": true,
     "compactionCosts": true,
     "reasoningDrops": true
-  }
+  },
+  "radiusIntroShown": true
 }
