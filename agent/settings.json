@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.11.0",
+  "lastChangelogVersion": "1.12.0",
   "theme": "catppuccin-mocha",
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.2-sol",
@@ -31,7 +31,7 @@
   "enableInstallTelemetry": false,
   "defaultThinkingLevel": "medium",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@narumitw/pi-btw\",\"scope\":\"user\"}": "0.67.2"
+    "{\"source\":\"npm:@narumitw/pi-btw\",\"scope\":\"user\"}": "0.68.1"
   },
   "notices": {
     "cacheMisses": true,
