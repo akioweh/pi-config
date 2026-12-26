@@ -39,5 +39,6 @@
     "compactionCosts": true,
     "reasoningDrops": true
   },
+  "showHardwareCursor": true,
   "radiusIntroShown": true
 }
