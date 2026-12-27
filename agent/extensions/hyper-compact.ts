@@ -1,0 +1,130 @@
+/**
+ * A better (???) /compact.
+ *
+ * - better prompt
+ * - replaces *all* current context
+ * - useful for in-place handoffs
+ */
+
+import {
+  convertToLlm,
+  type ExtensionAPI,
+  type SessionManager,
+} from "@earendil-works/pi-coding-agent";
+
+const command = "hyper-compact";
+
+const PROMPT = `\
+This is a special compaction request: \
+Write a standalone specification of problem at hand and the currently reached state.
+
+**RULES**:
+State the goal or conceptual problem, settled requirements and decisions, and the arrived-at state of the environment or artifact. \
+The output should provide a static, context-free view of the transcript's core high-level task: \
+do not narrate chronology; \
+do not discuss instructions or work superseded by a deliberate directional steer; \
+consider failed/unaccepted exploration branches only when there are learnings still relevant to the final state. \
+Do not proactively predict "future work"; \
+future work exists only if the part of the core task is explicitly incomplete or deferred; \
+never speculate about potential next steps that have not so far been accepted in conversation.
+Output only the specification without post/preamble suitable for direct usage. \
+Do not call any tools.
+
+**TIPS**:
+A good approach (and output structure) is to analyze the problem/task, \
+document the additional constraints and requirements including decisions made on trade-offs, \
+and then point to the current state.
+This compaction will be served with the same execution environment, so always use simple pointers to on-disk state and avoid verbose summaries or repetition of already-persisted content. \
+Refer to entities using exact names and concrete paths.\
+`;
+
+export default function (pi: ExtensionAPI) {
+  pi.registerCommand(command, {
+    description: "compaction but good (in-place transcript handoff)",
+    handler: async (args, ctx) => {
+      if (!ctx.isIdle()) {
+        ctx.ui.notify("Wait for the current response to finish.", "warning");
+        return;
+      }
+      const { model, sessionManager } = ctx;
+      if (!model) {
+        ctx.ui.notify("No model selected.", "warning");
+        return;
+      }
+      const messages = convertToLlm(
+        sessionManager.buildSessionProjection().messages,
+      );
+      const oldLeafId = sessionManager.getLeafId();
+      if (
+        !oldLeafId ||
+        !messages.some((message) => message.role !== "system")
+      ) {
+        ctx.ui.notify("No conversation to compact.", "warning");
+        return;
+      }
+
+      const instructions = args.trim();
+      const reply = await ctx.modelRegistry
+        .streamSimple(
+          model,
+          {
+            messages: [
+              ...messages,
+              {
+                role: "user",
+                content: instructions
+                  ? `${PROMPT}\n\nAdditional instructions: ${instructions}`
+                  : PROMPT,
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          { sessionId: sessionManager.getSessionId() },
+        )
+        .result();
+      if (reply.stopReason === "aborted") return;
+      const [answer, extra] = reply.content.filter(
+        (block) => block.type !== "thinking",
+      );
+      const summary = answer?.type === "text" ? answer.text.trim() : "";
+      if (reply.stopReason !== "stop" || !summary || extra) {
+        ctx.ui.notify(
+          reply.errorMessage ??
+            "The model did not return a complete text spec.",
+          "error",
+        );
+        return;
+      }
+
+      if (sessionManager.getLeafId() !== oldLeafId || !ctx.isIdle()) {
+        ctx.ui.notify(
+          "The conversation changed while writing the spec. Run /hyper-compact again.",
+          "warning",
+        );
+        return;
+      }
+
+      // shortcut: Pi 1.12 exposes the live manager at runtime; use the command API once it can create a root.
+      const manager = sessionManager as SessionManager;
+      if (
+        typeof manager.branchWithSummary !== "function" ||
+        typeof manager.branch !== "function"
+      ) {
+        ctx.ui.notify("This Pi version cannot create a spec root.", "error");
+        return;
+      }
+      const specId = manager.branchWithSummary(
+        null,
+        summary,
+        undefined,
+        true,
+        reply.usage,
+      );
+      // Restore the old leaf so navigation actually refreshes the agent and UI.
+      manager.branch(oldLeafId);
+      const { cancelled } = await ctx.navigateTree(specId);
+      if (cancelled)
+        ctx.ui.notify("The spec was saved but not opened.", "warning");
+    },
+  });
+}
