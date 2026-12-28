@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.14"
+# ///
+
+"""`mv` a folder but also its Pi sessions."""
+
+import argparse
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+
+def resolve_paths(source: str, dest: str, *, strict: bool = True) -> tuple[Path, Path]:
+    src = Path(source).expanduser()
+    dst = Path(dest).expanduser()
+    if not strict:
+        # os.path.abspath() collapses ".." without following symlinks; we use this to mirror Pi's behavior
+        src, dst = Path(os.path.abspath(src)), Path(os.path.abspath(dst))
+        if os.path.lexists(dst) and not dst.is_dir():
+            raise ValueError(f"destination is not a directory: {dst}")
+        return src, dst
+    if src.is_symlink() or not src.is_dir():
+        raise ValueError(f"source must be a real directory: {src}")
+    src = src.resolve(strict=True)
+    if dst.is_dir():
+        dst /= src.name
+    dst = dst.parent.resolve(strict=True) / dst.name
+    if dst.is_relative_to(src):
+        raise ValueError(f"cannot move a folder into itself: {dst}")
+    if dst.exists():
+        raise ValueError(f"move target already exists: {dst}")
+    return src, dst
+
+
+DEFAULT_AGENT_DIR = Path(os.environ.get("PI_CODING_AGENT_DIR", "~/.pi/agent"))
+
+
+def session_bucket_name(working_directory: Path) -> str:
+    """Perform the same transformation as Pi's {cwd -> session bucket} naming."""
+    return f"--{str(working_directory)[1:].translate(str.maketrans('/\\:', '---'))}--"
+
+
+def _absolute_leaf(path: Path) -> Path:
+    """returns a 'resolved-to-leaf' path"""
+    return path.parent.resolve() / path.name
+
+
+class SessionReadError(Exception):
+    pass
+
+
+@dataclass(frozen=True, eq=False)
+class Session:
+    path: Path
+    """resolved-to-leaf"""
+    file_path: Path
+    """self.path.resolve()"""  # eagerly-saved before any moves
+    header: dict[str, object] = field(repr=False)
+    bucket_root: Path | None = None
+
+    @property
+    def working_dir(self) -> Path:
+        working_dir = self.header.get("cwd", "")
+        assert isinstance(working_dir, str)
+        return Path(working_dir)
+
+    @classmethod
+    def from_path(cls, path: Path, *, bucket_root: Path | None = None) -> "Session":
+        path = _absolute_leaf(path.expanduser())
+        if not path.is_file():
+            raise SessionReadError("not a file")
+        file_path = path.resolve(strict=True) if path.is_symlink() else path
+        try:
+            with file_path.open("rb") as f:
+                header = json.loads(h := f.readline())
+        except (json.JSONDecodeError, UnicodeError):
+            raise SessionReadError(f"malformed header: {h!s}")
+        if not isinstance(header, dict) or header.get("type") != "session":
+            raise SessionReadError(f"invalid header: {header}")
+        return cls(path, file_path, header, bucket_root=bucket_root)
+
+
+@dataclass(frozen=True)
+class Edit:
+    dest: Path
+    """resolved-to-leaf"""
+    header: dict[str, object]
+    """new header"""
+    src_real: Path | None = None
+    """if source is symlink, the resolved target"""
+
+
+def _publish(src: Path, dst: Path, stage: Callable[[Path], None]) -> None:
+    dst.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".pi-mv-", dir=dst.parent, ignore_cleanup_errors=True
+    ) as tmpdir:
+        staged = Path(tmpdir) / "entry"
+        stage(staged)
+        if src == dst:
+            staged.replace(dst)
+            return
+        # A staged symlink can be dangling until it is installed at its final path.
+        os.link(staged, dst, follow_symlinks=False)
+        try:
+            src.unlink()
+        except OSError as exc:
+            logger.warning("wrote %s but could not remove source %s: %s", dst, src, exc)
+
+
+def _mv(src: Path, dst: Path, header: dict[str, object]) -> None:
+    def stage(path: Path) -> None:
+        with src.open("rb") as old, path.open("wb") as new:
+            old.readline()
+            new.write(json.dumps(header).encode() + b"\n")
+            shutil.copyfileobj(old, new)
+        shutil.copystat(src, path)
+
+    _publish(src, dst, stage)
+
+
+def _mv_link(src: Path, dst: Path, target: Path) -> None:
+    old_value = src.readlink()
+    value = (
+        target if old_value.is_absolute() else Path(os.path.relpath(target, dst.parent))
+    )
+    if src != dst or old_value != value:
+        _publish(src, dst, lambda staged: staged.symlink_to(value))
+
+
+def _apply_edit(entry: Path, edit: Edit, plan: Mapping[Path, Edit]) -> None:
+    src_real = edit.src_real
+    if src_real is None:
+        _mv(entry, edit.dest, edit.header)
+        return
+
+    # The backing file may not have moved yet; use its intended destination.
+    backing_edit = plan.get(src_real)
+    _mv_link(entry, edit.dest, src_real if backing_edit is None else backing_edit.dest)
+    if backing_edit is None:
+        try:
+            _mv(src_real, src_real, edit.header)
+        except (OSError, ValueError) as e:
+            logger.warning(
+                "could not update cwd for %s (via %s): %s", src_real, edit.dest, e
+            )
+
+
+def _update_metadata(
+    sessions: Iterable[Session], moved_to: Mapping[Path, Path]
+) -> tuple[int, int]:
+    updated = failed = 0
+    for session in sessions:
+        file = session.file_path
+        parent = session.header.get("parentSession")
+        if not isinstance(parent, str) or not parent:
+            continue
+        try:
+            old_parent = _absolute_leaf(Path(parent).expanduser())
+            new_parent = moved_to.get(old_parent)
+            if new_parent is None or new_parent == old_parent:
+                continue
+            _mv(file, file, session.header | {"parentSession": str(new_parent)})
+            updated += 1
+        except (OSError, RuntimeError, ValueError) as e:
+            logger.error(
+                "could not update parentSession for %s (%s -> %s): %s",
+                session.path,
+                parent,
+                new_parent if new_parent is not None else "<unresolved>",
+                e,
+            )
+            failed += 1
+    return updated, failed
+
+
+def _execute_moves(plan: Mapping[Path, Edit]) -> tuple[dict[Path, Path], int]:
+    moved_to: dict[Path, Path] = {}
+    failed = 0
+    for entry, edit in plan.items():
+        try:
+            _apply_edit(entry, edit, plan)
+        except (OSError, ValueError) as e:
+            logger.error("could not move %s -> %s: %s", entry, edit.dest, e)
+            failed += 1
+            continue
+        moved_to[entry] = edit.dest
+    return moved_to, failed
+
+
+def _all_sessions(
+    default_store: Path, custom_stores: Iterable[Path]
+) -> Iterable[Session]:
+    seen: set[Path] = set()
+
+    def scan(dirs: Iterable[Path], bucket_root: Path | None) -> Iterable[Session]:
+        for d in dirs:
+            if (rd := d.resolve()) in seen:
+                continue
+            seen.add(rd)
+            for path in d.glob("*.jsonl"):
+                try:
+                    yield Session.from_path(path, bucket_root=bucket_root)
+                except SessionReadError as e:
+                    logger.info("skipping session file %s: %s", path, e)
+
+    yield from scan(default_store.glob("--*--"), bucket_root=default_store)
+    yield from scan(custom_stores, bucket_root=None)
+
+
+def _plan_moves(
+    sessions: Iterable[Session], src: Path, dst: Path, *, do_move_files: bool
+) -> dict[Path, Edit]:
+    plan: dict[Path, Edit] = {}
+    destinations: set[Path] = set()
+    for session in sessions:
+        if not session.working_dir.is_relative_to(src):
+            continue
+        cwd = dst / session.working_dir.relative_to(src)
+        entry = session.path
+        dest = entry
+        if session.bucket_root is not None:
+            bucket = session.bucket_root / session_bucket_name(cwd)
+            if os.path.lexists(bucket) and not bucket.is_dir():
+                raise ValueError(f"session bucket is not a directory: {bucket}")
+            dest = bucket.resolve() / entry.name
+        if do_move_files:
+            for path in (entry, session.file_path, dest):
+                if path.is_relative_to(src):
+                    raise ValueError(
+                        f"session storage is inside the source folder: {path}"
+                    )
+        if dest in destinations or (dest != entry and os.path.lexists(dest)):
+            raise ValueError(f"session destination already exists: {entry} --> {dest}")
+        destinations.add(dest)
+        plan[entry] = Edit(
+            dest,
+            session.header | {"cwd": str(cwd)},
+            session.file_path if entry.is_symlink() else None,
+        )
+    return plan
+
+
+def main(
+    source: str,
+    destination: str,
+    *,
+    agent_dir: Path = DEFAULT_AGENT_DIR,
+    custom_stores: Iterable[Path] = (),
+    do_move_files: bool = True,
+) -> int:
+    src, dst = resolve_paths(source, destination, strict=do_move_files)
+    if src == dst:
+        raise ValueError(f"source and destination are the same directory: {src}")
+
+    default_store = agent_dir.expanduser().resolve() / "sessions"
+    additional_stores = [p.expanduser().resolve() for p in custom_stores]
+    if do_move_files:
+        for store in (default_store.resolve(), *additional_stores):
+            if store.is_relative_to(src):
+                raise ValueError(
+                    f"session storage is inside the to-be-moved source: {store}"
+                )
+
+    plan = _plan_moves(
+        _all_sessions(default_store, additional_stores),
+        src,
+        dst,
+        do_move_files=do_move_files,
+    )
+    if do_move_files:
+        subprocess.run(["mv", "-T", "--update=none-fail", "--", src, dst], check=True)
+
+    moved_to, n_move_failed = _execute_moves(plan)
+    n_updated, n_update_failed = _update_metadata(
+        _all_sessions(default_store, additional_stores), moved_to
+    )
+
+    if do_move_files:
+        print(f"Moved {src} to {dst}.\n")
+    print(
+        f"Moved {len(moved_to)} session files {f'({n_move_failed} failed) ' if n_move_failed else ''}"
+        f"and updated {n_updated} sessions' fork-parent links {f'({n_update_failed} failed)' if n_update_failed else ''}."
+    )
+    return int((n_move_failed + n_update_failed) > 0)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Close affected Pi sessions first."
+    )
+    parser.add_argument("source")
+    parser.add_argument("destination")
+    parser.add_argument(
+        "--session-dir",
+        type=Path,
+        default=os.environ.get("PI_CODING_AGENT_SESSION_DIR") or None,
+        help="also update sessions in this directory (default: PI_CODING_AGENT_SESSION_DIR)",
+    )
+    parser.add_argument(
+        "--sessions-only",
+        action="store_true",
+        help="move sessions to the exact destination path without moving the folder",
+    )
+    args = parser.parse_args()
+    custom_stores = (args.session_dir,) if args.session_dir is not None else ()
+    try:
+        sys.exit(
+            main(
+                args.source,
+                args.destination,
+                custom_stores=custom_stores,
+                do_move_files=not args.sessions_only,
+            )
+        )
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, f"pi-mv: {exc}\n")
