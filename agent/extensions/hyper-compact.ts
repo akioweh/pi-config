@@ -34,6 +34,8 @@ Output only the specification without post/preamble suitable for direct usage. \
 Do not call any tools.
 
 **TIPS**:
+If the sessions has been about producing a new product/artifact, then start with a high-level, top-down brief of the product/artifact (its abstract ideas) as would be written to introduce a foreign reader; \
+what you write will be the sole context. \
 A good approach (and output structure) is to analyze the problem/task, \
 document the additional constraints and requirements including decisions made on trade-offs, \
 and then point to the current state.
