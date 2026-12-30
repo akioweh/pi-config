@@ -11,6 +11,7 @@ import {
   type ExtensionAPI,
   type SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { Loader } from "@earendil-works/pi-tui";
 
 const command = "hyper-compact";
 
@@ -39,9 +40,14 @@ Refer to entities using exact names and concrete paths.\
 `;
 
 export default function (pi: ExtensionAPI) {
+  let writingSpec = false;
   pi.registerCommand(command, {
     description: "compaction but good (in-place transcript handoff)",
     handler: async (args, ctx) => {
+      if (writingSpec) {
+        ctx.ui.notify("Hyper-compaction is already running.", "warning");
+        return;
+      }
       if (!ctx.isIdle()) {
         ctx.ui.notify("Wait for the current response to finish.", "warning");
         return;
@@ -64,24 +70,43 @@ export default function (pi: ExtensionAPI) {
       }
 
       const instructions = args.trim();
-      const reply = await ctx.modelRegistry
-        .streamSimple(
-          model,
-          {
-            messages: [
-              ...messages,
-              {
-                role: "user",
-                content: instructions
-                  ? `${PROMPT}\n\nAdditional instructions: ${instructions}`
-                  : PROMPT,
-                timestamp: Date.now(),
-              },
-            ],
-          },
-          { sessionId: sessionManager.getSessionId() },
-        )
-        .result();
+      const showLoader = ctx.mode === "tui";
+      let reply;
+      writingSpec = true;
+      try {
+        if (showLoader) {
+          ctx.ui.setWidget(command, (tui, theme) => {
+            const loader = new Loader(
+              tui,
+              (text) => theme.fg("accent", text),
+              (text) => theme.fg("muted", text),
+              "Hyper-compacting context…",
+            );
+            return Object.assign(loader, { dispose: () => loader.stop() });
+          });
+        }
+        reply = await ctx.modelRegistry
+          .streamSimple(
+            model,
+            {
+              messages: [
+                ...messages,
+                {
+                  role: "user",
+                  content: instructions
+                    ? `${PROMPT}\n\nAdditional instructions: ${instructions}`
+                    : PROMPT,
+                  timestamp: Date.now(),
+                },
+              ],
+            },
+            { sessionId: sessionManager.getSessionId() },
+          )
+          .result();
+      } finally {
+        writingSpec = false;
+        if (showLoader) ctx.ui.setWidget(command, undefined);
+      }
       if (reply.stopReason === "aborted") return;
       const [answer, extra] = reply.content.filter(
         (block) => block.type !== "thinking",
