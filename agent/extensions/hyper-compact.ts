@@ -6,6 +6,8 @@
  * - useful for in-place handoffs
  */
 
+import assert from "node:assert/strict";
+import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
 import {
   convertToLlm,
   type ExtensionAPI,
@@ -131,15 +133,25 @@ export default function (pi: ExtensionAPI) {
 
       // shortcut: Pi 1.12 exposes the live manager at runtime; use the command API once it can create a root.
       const manager = sessionManager as SessionManager;
-      if (
-        typeof manager.branchWithSummary !== "function" ||
-        typeof manager.branch !== "function"
-      ) {
-        ctx.ui.notify("This Pi version cannot create a spec root.", "error");
-        return;
+      assert(
+        typeof manager.branchWithSummary === "function" &&
+          typeof manager.branch === "function" &&
+          typeof manager.resetLeaf === "function" &&
+          typeof manager.appendMessage === "function",
+        "Failed to write to session: missing session manager mutation methods.",
+      );
+      const systemMessage = getCurrentSystemMessage(messages);
+      let rootId: string | null = null;
+      if (systemMessage) {
+        manager.resetLeaf();
+        rootId = manager.appendMessage({
+          ...systemMessage,
+          timestamp: Date.now(),
+        });
+        manager.branch(oldLeafId); // old leaf is recorded as the summary's source
       }
-      const specId = manager.branchWithSummary(
-        null,
+      const newLeafId = manager.branchWithSummary(
+        rootId,
         summary,
         undefined,
         true,
@@ -147,7 +159,7 @@ export default function (pi: ExtensionAPI) {
       );
       // Restore the old leaf so navigation actually refreshes the agent and UI.
       manager.branch(oldLeafId);
-      const { cancelled } = await ctx.navigateTree(specId);
+      const { cancelled } = await ctx.navigateTree(newLeafId);
       if (cancelled)
         ctx.ui.notify("The spec was saved but not opened.", "warning");
     },
