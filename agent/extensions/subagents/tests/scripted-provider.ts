@@ -6,14 +6,14 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-// Interpret test prompts as codemode scripts; never call an external model.
+// Interpret test prompts as codemode scripts or direct replies; never call an external model.
 export default function (pi: ExtensionAPI) {
   pi.on("input", async ({ text }) => {
     if (text !== "slow-preflight") return;
     await delay(31_000);
     return {
       action: "transform",
-      text: 'await tools.subagent_output({ text: "late reply" });',
+      text: "reply:late reply",
     };
   });
 
@@ -65,12 +65,15 @@ export default function (pi: ExtensionAPI) {
           },
         );
       } else if (source !== undefined) {
+        const reply = source.startsWith("reply:");
         message.stopReason = "toolUse";
         message.content.push({
           type: "toolCall",
-          name: "codemode",
+          name: reply ? "subagent_output" : "codemode",
           id: randomUUID(),
-          arguments: { code: source },
+          arguments: reply
+            ? { text: source.slice("reply:".length) }
+            : { code: source },
         });
         stream.push({ type: "done", reason: "toolUse", message });
       } else {

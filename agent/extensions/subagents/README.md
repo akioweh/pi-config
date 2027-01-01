@@ -8,8 +8,7 @@ Feature:
 
 ## Usage Model
 
-\[How, from the agent's perspective, this extension should be used.\]\
-\[TODO: complete this, plus more advanced recipes\]
+The [subagents skill](SKILL.md) is the model-facing usage guide.
 
 Simple recipes:
 
@@ -47,6 +46,7 @@ Specifically:
 ### Agent Interface
 
 `codemode` is required (tools aren't classic); only low-level primitives are exposed, so agents construct their own complex behavior via scripting.
+The tool schemas, descriptions, and child system instructions are defined in [`tools.ts`](tools.ts).
 
 #### Main Session
 
@@ -97,9 +97,6 @@ declare function subagent_terminate(args: { id: string }): Promise<void>;
   If `since` (message ID) is provided, it also returns `message` immediately when there is already output after that ID.
   Otherwise, an already idle child returns `settled` immediately; a missing or exited process returns `offline`.
 
-Further detailed guidance on how to effectively use subagents is documented in a skill.
-\[TODO: said skill.\]
-
 #### Child Session
 
 ```ts
@@ -108,11 +105,13 @@ declare function subagent_output(args: { text: string }): Promise<void>;
 
 Appends a message readable by the main session.
 
-Children do _not_ autoload project-level `AGENTS.md` (but Pi’s usual tools, skills, and `~/.pi/agent/AGENTS.md` are available.)
-Additional system instructions
+Child sessions enjoy a minimal environment:
 
-- describe the child's role as, well, a subagent; and,
-- documents that the _only_ way to communicate with the parent is through `subagent_output`.
+- Pi-builtin tools only
+- Children do *not* autoload project-level `AGENTS.md` (but `~/.pi/agent/AGENTS.md` loads)
+  Additional system instructions:
+  - describe the child's role as, well, a subagent; and,
+  - documents that the *only* way to communicate with the parent is through `subagent_output`.
 
 ### Other Behavior
 

@@ -9,7 +9,6 @@ import {
   readdir,
   rm,
   stat,
-  symlink,
   truncate,
   writeFile,
 } from "node:fs/promises";
@@ -22,8 +21,7 @@ const extension = fileURLToPath(new URL("../index.ts", import.meta.url));
 const fixture = fileURLToPath(
   new URL("./scripted-provider.ts", import.meta.url),
 );
-const output = (text: string) =>
-  `await tools.subagent_output({ text: ${JSON.stringify(text)} });`;
+const output = (text: string) => `reply:${text}`;
 
 test(
   "child RPC lifecycle, durable replies and role separation",
@@ -37,9 +35,25 @@ test(
     await mkdir(join(agentDir, "extensions"), { recursive: true });
     await mkdir(cwd);
     await mkdir(sessions);
-    await symlink(
-      fixture,
-      join(agentDir, "extensions", "scripted-provider.ts"),
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    // The offline test provider must be explicit even when workers skip discovery.
+    await writeFile(
+      join(bin, "pi"),
+      '#!/bin/sh\nexec "$(PATH="$PI_TEST_PATH" command -v pi)" --extension "$PI_TEST_PROVIDER" "$@"\n',
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(agentDir, "extensions", "extra.ts"),
+      `export default (pi) => pi.on("before_agent_start", ({ systemPromptOptions }) => {
+        systemPromptOptions.sections.extra = "EXTRA_EXTENSION_MARKER";
+      });`,
+    );
+    const extraSkill = join(agentDir, "skills", "extra-skill");
+    await mkdir(extraSkill, { recursive: true });
+    await writeFile(
+      join(extraSkill, "SKILL.md"),
+      "---\nname: extra-skill\ndescription: A discovered test skill.\n---\n",
     );
     await writeFile(
       join(agentDir, "settings.json"),
@@ -72,6 +86,9 @@ test(
             HOME: root,
             PI_CODING_AGENT_DIR: agentDir,
             PI_OFFLINE: "1",
+            PATH: `${bin}:${process.env.PATH}`,
+            PI_TEST_PATH: process.env.PATH,
+            PI_TEST_PROVIDER: fixture,
           },
         },
       );
@@ -174,8 +191,14 @@ test(
         .map((line) => JSON.parse(line));
       assert.equal(header.parentSession, parentPath);
       assert.equal(marker.type, "custom");
+      const parentTranscript = await readFile(parentPath, "utf8");
+      assert.match(parentTranscript, /Read the subagents skill\./);
+      assert.match(parentTranscript, /<name>subagents<\/name>/);
+      assert.match(parentTranscript, /<name>extra-skill<\/name>/);
+      assert.match(parentTranscript, /EXTRA_EXTENSION_MARKER/);
+      assert.doesNotMatch(parentTranscript, /subagent_output/);
       const parentId: string = JSON.parse(
-        (await readFile(parentPath, "utf8")).split("\n", 1)[0],
+        parentTranscript.split("\n", 1)[0],
       ).id;
       assert.equal(
         nameEntry.name,
@@ -204,9 +227,17 @@ test(
       assert.match(transcript, /GLOBAL_INSTRUCTIONS_MARKER/);
       assert.doesNotMatch(
         transcript,
-        /PROJECT_INSTRUCTIONS_MARKER|subagent_new/,
+        /PROJECT_INSTRUCTIONS_MARKER|subagent_new|EXTRA_EXTENSION_MARKER|<name>extra-skill<\/name>|"name":"codemode","description":/,
       );
-      assert.match(transcript, /Your only way to communicate/);
+      assert.match(
+        transcript,
+        /way to communicate with the parent is to call `subagent_output`/,
+      );
+      assert.match(transcript, /"name":"subagent_output","description":/);
+      assert.doesNotMatch(
+        transcript,
+        /<name>subagents<\/name>|Read the subagents skill\.|- subagents:/,
+      );
 
       assert.deepEqual(
         await run(
